@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Move between the chat list and conversation history, reach the sidebar
+  actions and filters, and assign four directional shortcuts in Settings. [#38](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/38)
+
 ## 0.20.1 — Connection status, second accounts and image previews
 
 - Show a connected account as connected again. On systemd 262, journalctl lists
