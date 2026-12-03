@@ -59,12 +59,19 @@ running sync only. The sync ends that online state by
 itself about 90 seconds after the app stops renewing it, and removes the file
 when it stops.
 
-Desktop popups use a generic OmaWhatsApp title and new-message notice. Chat
-names, senders, message previews and avatar paths never enter `notify-send`
-arguments or the notification daemon's history. Click targets travel to the
-detached helper through its stdin pipe, never its command line. Notifications
-can be muted from the bar icon. Saved preview preferences from older versions
-are retained for compatibility but do not expose text in desktop popups.
+Desktop popups use a generic new-message notice by default, including after an
+upgrade from the old preview toggle. Settings → Notifications → Notification
+content lets you opt into sender names or sender names with a short preview.
+Increasing the level asks for confirmation. People nearby can see these details
+on screen, and the desktop may keep them in notification history. Lowering the
+level applies to future popups. Use the desktop's notification controls to
+clear its existing history.
+
+The targeted popup worker receives its text and click target through standard
+input. It passes permitted text to the desktop notification service over D-Bus.
+Chat names, previews and click targets stay out of process arguments and
+OmaWhatsApp logs. If that transport is unavailable or fails, the helper sends a
+generic notice through `notify-send`. Every popup uses the app icon.
 
 An agent connected through `omawhatsapp-mcp` reads what its tools return:
 chat names, message text, contacts, and attachment paths. That content goes
@@ -115,8 +122,7 @@ Unregistered numbers are not kept. WhatsApp answers with the person's `@lid`;
 wacli sends to it and files the chat under the phone JID when it knows the
 mapping.
 
-Desktop notifications are on by default and carry only a generic new-message
-notice and the app icon. The helper reads only the `dnd` flag of
+Desktop notifications are on by default. The helper reads only the `dnd` flag of
 `~/.local/state/omarchy/notifications.json` to keep the notification sound
 quiet under do not disturb; the sound is the freedesktop theme's
 `message-new-instant`, played with `pw-play`.

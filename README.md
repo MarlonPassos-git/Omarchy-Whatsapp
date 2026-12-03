@@ -33,8 +33,9 @@ review before sending, forwarding to several chats at once with a note, and
 deleting many messages together.
 
 **Feels like the phone.** The chat on screen is read, replying marks it read,
-and the contact sees you typing. Desktop notifications hide private content,
-open the chat on click and can be answered from the bar. Muted and archived
+and the contact sees you typing. Desktop notifications are generic by default.
+You can opt into sender names and a short preview, then click a popup to reply
+from the bar. Muted and archived
 chats stay quiet.
 
 **Several accounts, one list.** Link more than one number: the chat list

@@ -203,20 +203,27 @@ Inspect only the non-identifying notification state:
 "$oma" status | jq '{notifications,notify_available}'
 ```
 
-Change notifications only when the user explicitly asks:
+Change notifications only when the user explicitly asks. Before increasing
+`content`, explain that people nearby can see it and the desktop may keep it
+in notification history, then get explicit confirmation for the requested level.
 
 ```bash
-printf '{"enabled":true,"preview":false}\n' | "$oma" notify-mode
-printf '{"preview":true}\n' | "$oma" notify-mode
+printf '{"enabled":true,"content":"generic"}\n' | "$oma" notify-mode
+printf '{"content":"sender"}\n' | "$oma" notify-mode
+printf '{"content":"preview"}\n' | "$oma" notify-mode
 printf '{"enabled":false}\n' | "$oma" notify-mode
 ```
 
-While notifications are enabled, future popups send the chat name and, in
-multi-account setups, the account label to the desktop notification daemon;
-the daemon may retain them in history. With previews enabled, sender names and
-message text also cross that boundary. The resident app owns the `notify`
-sweep; never invoke it as a test over a real archive. Use demo data or mocks
-when testing notification behavior.
+The command returns `notifications.enabled`, `notifications.content`, and
+`notifications.sound`. Generic is the default, and an old `preview` boolean
+does not change the content level. Sender mode shares the chat name and, in
+groups, the author when available. Preview mode also shares a short line of
+message text. Both sender modes can show the account label in a multi-account
+setup and fall back to a generic notice when direct D-Bus delivery fails.
+
+The resident app owns the `notify` sweep and its `notify-open` worker. Use
+synthetic settings, demo data or mocks to test notification behavior.
+
 
 Account linking is interactive and must be explicitly requested:
 
