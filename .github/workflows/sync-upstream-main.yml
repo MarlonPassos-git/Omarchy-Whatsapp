@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
+  push:
+    branches: [next]
+    paths: [.github/workflows/sync-upstream-main.yml]
 
 permissions:
   contents: write
@@ -14,6 +17,7 @@ jobs:
   sync:
     if: github.repository == 'MarlonPassos-git/Omarchy-Whatsapp' && github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Fast-forward the mirror
         env:
