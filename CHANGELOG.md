@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Navigate Settings sections and controls with the keyboard. Ctrl+H/J/K/L
+  also work while typing in a field. [#39](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/39)
+
 ## 0.20.1 — Connection status, second accounts and image previews
 
 - Show a connected account as connected again. On systemd 262, journalctl lists
