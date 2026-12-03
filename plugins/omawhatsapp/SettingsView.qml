@@ -44,6 +44,7 @@ Rectangle {
   // In the narrow layout the section list and a section page take turns.
   property bool narrowPage: false
   readonly property bool live: !demoMode && !!service
+  readonly property bool notificationContentConfirmationOpen: notificationContentConfirm.visible
   property string demoNotificationContent: "generic"
   readonly property string notificationContent: SettingsPolicy.notificationContent(
     demoMode ? demoNotificationContent : value("notificationsContent", "generic"))
@@ -121,6 +122,12 @@ Rectangle {
   }
 
   Keys.onPressed: function(event) {
+    if (notificationContentConfirmationOpen) {
+      if (event.key === Qt.Key_Escape) cancelNotificationContentConfirmation()
+      else cancelNotificationContent.forceActiveFocus(Qt.TabFocusReason)
+      event.accepted = true
+      return
+    }
     var focused = settings.Window.window.activeFocusItem
     if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
         && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
@@ -427,8 +434,13 @@ Rectangle {
     return live && service.unlinkAccount(name, name)
   }
 
+  function cancelNotificationContentConfirmation() {
+    notificationContentConfirm.close()
+  }
+
   function chooseNotificationContent(next) {
-    if ((!demoMode && (!live || value("controlWriting", false))) || next === notificationContent)
+    if (notificationContentConfirmationOpen || next === notificationContent
+        || (!demoMode && (!live || value("controlWriting", false))))
       return false
     var modes = SettingsPolicy.notificationContentModes
     if (modes.indexOf(next) > modes.indexOf(notificationContent)) {
@@ -498,6 +510,7 @@ Rectangle {
       spacing: Style.space(12)
       Accessible.role: Accessible.Dialog
       Accessible.name: notificationContentTitle.text
+      Keys.onEscapePressed: notificationContentConfirm.close()
 
       Text {
         textFormat: Text.PlainText
@@ -528,14 +541,22 @@ Rectangle {
 
         Controls.Button {
           id: cancelNotificationContent
+          objectName: "cancelNotificationContent"
           text: "Cancel"
+          KeyNavigation.priority: KeyNavigation.BeforeItem
+          KeyNavigation.tab: acceptNotificationContent
+          KeyNavigation.backtab: acceptNotificationContent
           onClicked: notificationContentConfirm.close()
         }
 
         Controls.Button {
+          id: acceptNotificationContent
           objectName: "confirmNotificationContent"
           text: "Show more"
           highlighted: true
+          KeyNavigation.priority: KeyNavigation.BeforeItem
+          KeyNavigation.tab: cancelNotificationContent
+          KeyNavigation.backtab: cancelNotificationContent
           onClicked: {
             settings.saveNotificationContent(notificationContentConfirm.pending)
             notificationContentConfirm.close()

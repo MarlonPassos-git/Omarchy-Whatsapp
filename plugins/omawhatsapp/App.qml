@@ -2733,7 +2733,10 @@ Item {
       Keys.onPressed: function(event) {
         if (mediaViewer.opened || forwardPicker.opened) return
         if (root.settingsOpen) {
-          if (event.key === Qt.Key_Escape) root.settingsOpen = false
+          if (event.key === Qt.Key_Escape) {
+            if (settingsView.notificationContentConfirmationOpen) settingsView.cancelNotificationContentConfirmation()
+            else root.settingsOpen = false
+          }
           event.accepted = true
           return
         }
