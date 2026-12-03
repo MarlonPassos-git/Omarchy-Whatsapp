@@ -54,6 +54,15 @@ TestCase {
     verify(!process.running)
   }
   // The owner asked for a way to silence notifications from the bar icon.
+  function test_queued_conversations_schedule_another_batch() {
+    var service = createService()
+    var process = findChild(service, "notifyProcess")
+    verify(!service.notifyPending)
+    process.stdout.text = JSON.stringify({ ok: true, sent: 5, queued: 2 })
+    process.exited(0)
+    tryVerify(function() { return process.running }, 3000)
+  }
+
   function finishControl(service, enabled, content) {
     var control = findChild(service, "controlProcess")
     control.stdout.text = JSON.stringify({ ok: true, kind: "notify-mode",

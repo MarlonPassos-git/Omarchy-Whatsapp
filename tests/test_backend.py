@@ -1044,20 +1044,35 @@ class BackendTests(unittest.TestCase):
 
     def test_the_next_message_in_a_chat_replaces_its_popup(self) -> None:
         request = {"target": {"account": "", "jid": "team@g.us"}, "content": "generic"}
-        with mock.patch.object(backend_module.subprocess, "Popen",
+        with mock.patch.object(self.backend, "_notify_dbus_action", return_value=None), \
+                mock.patch.object(backend_module.subprocess, "Popen",
                                return_value=self._fake_notify_send(b"42\n")) as popen:
             self.backend.notify_open(request)
         first = popen.call_args.args[0]
         self.assertIn("--print-id", first)
         self.assertFalse(any(part.startswith("--replace-id") for part in first))
 
-        with mock.patch.object(backend_module.subprocess, "Popen",
+        with mock.patch.object(self.backend, "_notify_dbus_action", return_value=None), \
+                mock.patch.object(backend_module.subprocess, "Popen",
                                return_value=self._fake_notify_send(b"42\n")) as popen:
             self.backend.notify_open(request)
         self.assertIn("--replace-id=42", popen.call_args.args[0])
         later = time.time() + backend_module.NOTIFY_ID_TTL + 5
         with mock.patch.object(backend_module.time, "time", return_value=later):
             self.assertEqual(self.backend._notify_ids(), {}, "an old popup id is forgotten")
+
+    def test_only_full_preview_resolves_the_direct_contact_or_group_sender_photo(self) -> None:
+        group = {"jid": "team@g.us", "kind": "group", "_last_sender_jid": "member@s.whatsapp.net"}
+        direct = {"jid": "alex@s.whatsapp.net", "kind": "dm"}
+        with mock.patch.object(self.backend, "_deliver_notification", return_value=True) as deliver:
+            self.backend._notify_chat(group, 1, "generic")
+            self.assertNotIn("avatar_jid", deliver.call_args.kwargs)
+            self.backend._notify_chat(group, 1, "sender")
+            self.assertNotIn("avatar_jid", deliver.call_args.kwargs)
+            self.backend._notify_chat(group, 1, "preview")
+            self.assertEqual(deliver.call_args.kwargs["avatar_jid"], group["_last_sender_jid"])
+            self.backend._notify_chat(direct, 1, "preview")
+            self.assertEqual(deliver.call_args.kwargs["avatar_jid"], direct["jid"])
 
     def test_a_replacing_popup_counts_everything_still_unseen(self) -> None:
         self._enable_notifications()
@@ -1083,7 +1098,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(summary, "&lt;b&gt;Design&lt;/b&gt; team")
         self.assertEqual(body, "S&amp;M: line one line &lt;i&gt;two&lt;/i&gt;")
 
-    def test_notification_burst_is_bounded_by_one_summary(self) -> None:
+    def test_notification_bursts_queue_each_excess_chat_for_its_own_card(self) -> None:
         self._enable_notifications()
         arrivals = backend_module.MAX_NOTIFY_BURST + 2
         for index in range(arrivals):
@@ -1096,9 +1111,13 @@ class BackendTests(unittest.TestCase):
             self._arrive(jid, f"b{index}", 60 + index, 1, text="hi")
         result, sent = self._notify()
         self.assertEqual(result["pending"], arrivals)
-        self.assertEqual(len(sent), backend_module.MAX_NOTIFY_BURST + 1)
-        self.assertEqual(sent[-1][0], "OmaWhatsApp")
-        self.assertEqual(sent[-1][1], backend_module.NOTIFY_GENERIC_BODY)
+        self.assertEqual(len(sent), backend_module.MAX_NOTIFY_BURST)
+        self.assertEqual(result["queued"], 2)
+        first_targets = {item["jid"] for item in self.last_targets}
+        result, sent = self._notify()
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn("queued", result)
+        self.assertTrue(first_targets.isdisjoint(item["jid"] for item in self.last_targets))
 
     def test_mute_deadlines_support_seconds_milliseconds_and_forever(self) -> None:
         now = 2_000_000_000.0
@@ -4100,6 +4119,39 @@ sys.exit(0)
         command = [str(self.wacli), *json.loads(run.call_args.kwargs["input_bytes"])]
         self.assertEqual(command.count("--account"), 1)
         self.assertEqual(command[command.index("--account") + 1], "home")
+
+    def test_native_notification_actions_route_to_the_original_account_and_chat(self) -> None:
+        target = {"account": "home", "jid": "family@g.us"}
+        hints = self.backend._notification_action_hints(target, reply_by_default=True)
+        buttons = json.loads(hints["omarchy-actions"])
+        self.assertEqual([button["label"] for button in buttons], ["Open chat", "Reply"])
+        self.assertEqual(json.loads(hints["omarchy-exec-argv"]), buttons[1]["argv"])
+        shell = self.root / "omarchy-shell"
+        shell.touch()
+        restored = backend_module.Backend(
+            self.backend.store_dir, self.backend.state_dir, self.backend.wacli,
+            account_config=self.backend.account_config,
+        )
+        restored.accounts()
+        for button, surface in zip(buttons, ("openApp", "openDropdown")):
+            action, token = button["argv"][-2:]
+            self.assertNotIn(target["jid"], button["argv"])
+            self.assertNotIn(target["account"], button["argv"])
+            # Mimic a card restored from history after the original popup worker exited.
+            with mock.patch.object(backend_module, "OMARCHY_SHELL", shell), \
+                    mock.patch.object(backend_module, "run_bounded",
+                                      return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertTrue(restored.notify_action(action, token)["opened"])
+            command = run.call_args.args[0]
+            self.assertEqual(command[2], surface)
+            handoff = json.loads(command[3])["handoff"]
+            self.assertEqual(restored.consume_handoff(handoff, "notification"), target)
+
+        expired = time.time() + backend_module.NOTIFY_ACTION_TTL + 1
+        with mock.patch.object(backend_module.time, "time", return_value=expired), \
+                mock.patch.object(self.backend, "_open_notification_target") as open_target:
+            self.assertFalse(self.backend.notify_action("reply", token)["opened"])
+            open_target.assert_not_called()
 
     def test_notify_sweeps_every_account_and_names_it(self) -> None:
         with mock.patch.object(self.backend, "_notify_send_ready", return_value=True):

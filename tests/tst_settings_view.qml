@@ -128,7 +128,7 @@ TestCase {
     compare(last(h.service).name, "setNotifications")
     keyClick(Qt.Key_J)
     h.service.notificationsSound = false
-    verify(findChild(h.view, "setting-notify_reply").activeFocus, "a settings refresh keeps keyboard focus")
+    verify(findChild(h.view, "settingChoice-notify_reply-false").activeFocus, "a settings refresh keeps keyboard focus")
     keyClick(Qt.Key_K, Qt.ControlModifier)
     verify(toggle.activeFocus)
     keyClick(Qt.Key_H)
@@ -229,6 +229,7 @@ TestCase {
 
     mouseClick(preview)
     tryCompare(dialog, "opened", true)
+    verify(warning.text.includes("sender photo"))
     verify(warning.text.includes("message preview"))
     verify(sender.chosen)
     mouseClick(findChild(dialog, "confirmNotificationContent"))
@@ -242,6 +243,15 @@ TestCase {
     verify(!dialog.visible)
     tryCompare(generic, "chosen", true)
     compare(last(h.service).args, [null, "generic", null])
+  }
+
+  function test_notification_click_destination_is_independent_of_content() {
+    var h = create()
+    h.view.openSection("notifications")
+    mouseClick(findChild(h.view, "settingChoice-notify_reply-false"))
+    compare(last(h.service).name, "setPreference")
+    compare(last(h.service).args, ["notify_reply", false])
+    verify(findChild(h.view, "settingChoice-notify_content-generic").chosen)
   }
 
   function test_notification_content_in_demo_stays_local() {
