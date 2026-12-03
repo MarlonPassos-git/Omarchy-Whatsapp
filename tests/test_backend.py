@@ -674,9 +674,9 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(chats["archive@g.us"]["unread"], 2)
         self.assertEqual(chats["archive@g.us"]["notification_unread"], 0)
 
-    def _enable_notifications(self, preview: bool = True) -> None:
+    def _enable_notifications(self, content: str = "preview") -> None:
         with mock.patch.object(self.backend, "_notify_send_ready", return_value=True):
-            self.backend.set_notifications(True, preview)
+            self.backend.set_notifications(True, content=content)
 
     def _arrive(self, jid: str, msg_id: str, timestamp: int, unread: int,
                 text: str = "new", sender: str = "Sam") -> None:
@@ -709,12 +709,13 @@ class BackendTests(unittest.TestCase):
             result = self.backend.notify(skip_jid)
         self.last_targets = [call.args[2] if len(call.args) > 2 else None
                              for call in deliver.call_args_list]
-        return result, [call.args[:2] for call in deliver.call_args_list]
+        return result, [call.args[:2] or (backend_module.NOTIFY_GENERIC_TITLE, backend_module.NOTIFY_GENERIC_BODY)
+                        for call in deliver.call_args_list]
 
     def test_desktop_notifications_are_on_by_default_but_need_notify_send(self) -> None:
         # The owner found notifications "not working": they were off by default.
         self.assertEqual(self.backend._preferences()["notifications"],
-                         {"enabled": True, "preview": True, "sound": True})
+                         {"enabled": True, "content": "generic", "sound": True})
         with mock.patch.object(self.backend, "_notify_send_ready", return_value=False):
             with self.assertRaisesRegex(backend_module.OmaWhatsAppError, "notify-send"):
                 self.backend.set_notifications(True, None)
@@ -739,7 +740,7 @@ class BackendTests(unittest.TestCase):
         target.chmod(0o600)
         preferences = self.backend._preferences()
         self.assertEqual(preferences["notifications"],
-                         {"enabled": False, "preview": False, "sound": True},
+                         {"enabled": False, "content": "generic", "sound": True},
                          "the existing notification choice is preserved")
         self.assertFalse(preferences["auto_refresh_avatars"])
         self.assertEqual(preferences["stores"][str(self.store)]["notified"], {},
@@ -763,7 +764,7 @@ class BackendTests(unittest.TestCase):
 
         self._enable_notifications()
         stored = json.loads((self.root / "state" / "preferences.json").read_text(encoding="utf-8"))
-        self.assertEqual(stored["notifications"], {"enabled": True, "preview": True, "sound": True})
+        self.assertEqual(stored["notifications"], {"enabled": True, "content": "preview", "sound": True})
         self.assertIn("team@g.us", stored["stores"][str(self.store)]["notified"])
 
         self._arrive("team@g.us", "t3", 31, 4)
@@ -783,28 +784,28 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(preview({"preview": "[weird]", "last_media_type": "weird"}),
                          "📎 Attachment")
 
-    def test_popup_carries_the_cached_chat_photo_and_the_app_icon(self) -> None:
-        self._enable_notifications()
+    def test_legacy_and_invalid_content_choices_fail_closed(self) -> None:
+        invalid = (None, False, "unknown", {"mode": "preview"}, ["preview"])
+        for stored in invalid:
+            with self.subTest(stored=stored):
+                self.backend._write_preferences({
+                    "version": 4, "notifications": {"enabled": True, "preview": True,
+                                                    "content": stored},
+                })
+                self.assertEqual(self.backend._preferences()["notifications"]["content"], "generic")
+                self.assertEqual(self.backend.set_notifications(preview=True)["notifications"]["content"],
+                                 "generic")
+        with self.assertRaisesRegex(backend_module.OmaWhatsAppError, "generic, sender, or preview"):
+            self.backend.set_notifications(content="unknown")
+
+    def test_generic_popups_hide_chat_sender_message_and_photo(self) -> None:
+        self._enable_notifications("generic")
         self._arrive("team@g.us", "t3", 31, 4)
-
-        def attach(chats, accounts):
-            for chat in chats:
-                chat["avatar_path"] = str(self.preview)
-
-        with mock.patch.object(self.backend, "_attach_cached_avatars", side_effect=attach), \
-             mock.patch.object(self.backend, "_play_message_sound", return_value=False):
-            with mock.patch.object(self.backend, "_notify_send_ready", return_value=True), \
-                 mock.patch.object(self.backend, "_deliver_notification",
-                                   return_value=True) as deliver:
-                self.backend.notify()
-        self.assertEqual(deliver.call_args.args[3], str(self.preview))
-        with mock.patch.object(backend_module.subprocess, "Popen") as popen:
-            self.backend._deliver_notification(
-                "Design team", "Sam: new", {"account": "", "jid": "team@g.us"}, str(self.preview))
-        request = json.loads(popen.return_value.stdin.write.call_args.args[0].decode("utf-8"))
-        self.assertIn("--icon=whatsapp", request["command"])
-        self.assertFalse(any("image-path" in part for part in request["command"]))
-        self.assertNotIn("Sam: new", request["command"])
+        with mock.patch.object(self.backend, "_attach_cached_avatars") as avatars:
+            result, sent = self._notify()
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(sent, [(backend_module.NOTIFY_GENERIC_TITLE, backend_module.NOTIFY_GENERIC_BODY)])
+        avatars.assert_not_called()
 
     def test_one_sound_per_pass_and_none_when_turned_off(self) -> None:
         self._enable_notifications()
@@ -863,11 +864,18 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(result["sent"], 1)
         self.assertEqual(sent[0], ("Design team · 2 new", "Sam: ship it now"))
 
-    def test_preview_off_reports_counts_without_message_text(self) -> None:
-        self._enable_notifications(preview=False)
+    def test_sender_only_names_the_group_and_author_without_message_text(self) -> None:
+        self._enable_notifications("sender")
         self._arrive("team@g.us", "t3", 31, 5, text="secret")
         result, sent = self._notify()
-        self.assertEqual(sent[0], ("Design team · 2 new", "2 new messages"))
+        self.assertEqual(sent[0], ("Design team · 2 new", "Sam"))
+
+    def test_sender_only_names_a_direct_chat_and_a_group_without_an_author(self) -> None:
+        self._enable_notifications("sender")
+        self._arrive("team@g.us", "t3", 31, 4, text="group secret", sender="")
+        self._arrive("alex@s.whatsapp.net", "a2", 41, 2, text="direct secret")
+        _, sent = self._notify()
+        self.assertEqual(sent, [("Alex", ""), ("Design team", "")])
 
     def test_a_chat_read_elsewhere_still_notifies_with_zero_unread(self) -> None:
         self._enable_notifications()
@@ -930,20 +938,22 @@ class BackendTests(unittest.TestCase):
         with mock.patch.object(backend_module.subprocess, "Popen") as popen:
             popen.return_value.stdin = mock.MagicMock()
             self.assertTrue(self.backend._deliver_notification(
-                "Design team", "hi", {"account": "", "jid": "team@g.us"}))
+                "Design team", "hi", {"account": "personal", "jid": "team@g.us"}, content="preview"))
         argv = popen.call_args.args[0]
         self.assertEqual(argv[-1], "notify-open")
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
         request = json.loads(popen.return_value.stdin.write.call_args.args[0].decode("utf-8"))
-        self.assertIn("--action=default=Open chat", request["command"])
-        self.assertEqual(request["command"][-2:], ["OmaWhatsApp", "New messages. Open OmaWhatsApp to read them."])
-        self.assertEqual(request["target"]["jid"], "team@g.us")
+        self.assertEqual(request, {"target": {"jid": "team@g.us", "account": "personal"},
+                                   "content": "preview", "summary": "Design team", "body": "hi"})
+        for private_value in ("Design team", "hi", "team@g.us", "personal"):
+            self.assertNotIn(private_value, argv)
+        self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
 
     def test_notification_process_arguments_never_include_private_content(self) -> None:
         secrets = ["PRIVATE CHAT", "PRIVATE MESSAGE", "/private/avatar.png"]
         with mock.patch.object(backend_module, "run_bounded",
                                return_value=subprocess.CompletedProcess([], 0)) as run:
-            self.assertTrue(self.backend._deliver_notification(*secrets[:2], image=secrets[2]))
+            self.assertTrue(self.backend._deliver_notification(*secrets[:2]))
         argv = run.call_args.args[0]
         for secret in secrets:
             self.assertNotIn(secret, " ".join(argv))
@@ -957,6 +967,23 @@ class BackendTests(unittest.TestCase):
         for secret in secrets:
             self.assertNotIn(secret, " ".join(argv))
         self.assertIn("--action=default=Open chat", argv)
+        self.assertIn("--icon=whatsapp", argv)
+
+    def test_private_transport_failure_falls_back_to_a_generic_clickable_popup(self) -> None:
+        self._enable_notifications()
+        request = {"target": {"account": "work", "jid": "team@g.us"},
+                   "content": "preview", "summary": "PRIVATE CHAT", "body": "PRIVATE MESSAGE"}
+        with mock.patch.object(self.backend, "_notify_dbus_action", return_value=None) as dbus, \
+                mock.patch.object(backend_module.subprocess, "Popen",
+                                  return_value=self._fake_notify_send(b"42\n")) as popen:
+            result = self.backend.notify_open(request)
+        self.assertFalse(result["opened"])
+        self.assertEqual(dbus.call_args.args[0], request)
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[-2:], [backend_module.NOTIFY_GENERIC_TITLE, backend_module.NOTIFY_GENERIC_BODY])
+        self.assertIn("--action=default=Open chat", argv)
+        self.assertIn("--icon=whatsapp", argv)
+        self.assertNotIn("PRIVATE", " ".join(argv))
 
     @staticmethod
     def _fake_notify_send(output: bytes):
@@ -1016,18 +1043,18 @@ class BackendTests(unittest.TestCase):
             self.backend.notify_open({"command": ["/bin/sh", "-c", "id"]})
 
     def test_the_next_message_in_a_chat_replaces_its_popup(self) -> None:
-        with mock.patch.object(backend_module.subprocess, "Popen") as popen:
-            popen.return_value.stdin = mock.MagicMock()
-            self.backend._deliver_notification("Design team", "hi", {"account": "", "jid": "team@g.us"})
-        first = json.loads(popen.return_value.stdin.write.call_args.args[0].decode("utf-8"))
-        self.assertIn("--print-id", first["command"])
-        self.assertFalse(any(part.startswith("--replace-id") for part in first["command"]))
-        self.backend._remember_notify_id("\nteam@g.us", 42)
-        with mock.patch.object(backend_module.subprocess, "Popen") as popen:
-            popen.return_value.stdin = mock.MagicMock()
-            self.backend._deliver_notification("Design team", "again", {"account": "", "jid": "team@g.us"})
-        second = json.loads(popen.return_value.stdin.write.call_args.args[0].decode("utf-8"))
-        self.assertIn("--replace-id=42", second["command"])
+        request = {"target": {"account": "", "jid": "team@g.us"}, "content": "generic"}
+        with mock.patch.object(backend_module.subprocess, "Popen",
+                               return_value=self._fake_notify_send(b"42\n")) as popen:
+            self.backend.notify_open(request)
+        first = popen.call_args.args[0]
+        self.assertIn("--print-id", first)
+        self.assertFalse(any(part.startswith("--replace-id") for part in first))
+
+        with mock.patch.object(backend_module.subprocess, "Popen",
+                               return_value=self._fake_notify_send(b"42\n")) as popen:
+            self.backend.notify_open(request)
+        self.assertIn("--replace-id=42", popen.call_args.args[0])
         later = time.time() + backend_module.NOTIFY_ID_TTL + 5
         with mock.patch.object(backend_module.time, "time", return_value=later):
             self.assertEqual(self.backend._notify_ids(), {}, "an old popup id is forgotten")
@@ -1071,7 +1098,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(result["pending"], arrivals)
         self.assertEqual(len(sent), backend_module.MAX_NOTIFY_BURST + 1)
         self.assertEqual(sent[-1][0], "OmaWhatsApp")
-        self.assertEqual(sent[-1][1], "2 more chats have new messages")
+        self.assertEqual(sent[-1][1], backend_module.NOTIFY_GENERIC_BODY)
 
     def test_mute_deadlines_support_seconds_milliseconds_and_forever(self) -> None:
         now = 2_000_000_000.0
@@ -4076,7 +4103,7 @@ sys.exit(0)
 
     def test_notify_sweeps_every_account_and_names_it(self) -> None:
         with mock.patch.object(self.backend, "_notify_send_ready", return_value=True):
-            self.backend.set_notifications(True, True)
+            self.backend.set_notifications(True, content="preview")
         with closing(sqlite3.connect(self.home / "wacli.db")) as connection, connection:
             connection.execute(
                 "UPDATE chats SET last_message_ts = 41, unread_count = 3 WHERE jid = ?",
