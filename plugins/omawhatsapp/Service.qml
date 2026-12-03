@@ -22,7 +22,7 @@ Item {
   property bool syncActive: false
   property bool offlineMode: false
   property bool notificationsEnabled: false
-  property bool notificationsPreview: true
+  property string notificationsContent: "generic"
   property bool notificationsSound: true
   property bool notifyPending: false
   property bool notifyAvailable: true
@@ -1595,11 +1595,11 @@ Item {
     clearNotificationCount(target, scope)
     return acknowledgementQueue.enqueue(scope, target)
   }
-  function setNotifications(enabled, preview, sound) {
+  function setNotifications(enabled, content, sound) {
     if (controlProcess.running || writing) return false
     var request = ({})
     if (enabled !== undefined && enabled !== null) request.enabled = enabled === true
-    if (preview !== undefined && preview !== null) request.preview = preview === true
+    if (content !== undefined && content !== null) request.content = content
     if (sound !== undefined && sound !== null) request.sound = sound === true
     controlWriting = true
     controlProcess.kind = "notify-mode"
@@ -2116,10 +2116,11 @@ Item {
         root.offlineMode = payload.offline_mode === true
         var notifications = payload.notifications
         // A status read that started before a mute toggle must not undo it.
-        if (!root.notificationToggleInFlight)
+        if (!root.notificationToggleInFlight) {
           root.notificationsEnabled = !!notifications && notifications.enabled === true
-        root.notificationsPreview = !notifications || notifications.preview !== false
-        root.notificationsSound = !notifications || notifications.sound !== false
+          root.notificationsContent = SettingsPolicy.notificationContent(notifications && notifications.content)
+          root.notificationsSound = !notifications || notifications.sound !== false
+        }
         root.notifyAvailable = payload.notify_available !== false
         root.accounts = Array.isArray(payload.accounts) ? payload.accounts : []
         root.sendReadReceipts = payload.send_read_receipts === true
@@ -2292,7 +2293,7 @@ Item {
         root.autoDownloadMedia = payload.auto_download_media !== false
       if (finishedKind === "notify-mode" && payload.notifications) {
         root.notificationsEnabled = payload.notifications.enabled === true
-        root.notificationsPreview = payload.notifications.preview !== false
+        root.notificationsContent = SettingsPolicy.notificationContent(payload.notifications.content)
         root.notificationsSound = payload.notifications.sound !== false
       }
       if (finishedKind !== "sync-mode" || accountIsCurrent)

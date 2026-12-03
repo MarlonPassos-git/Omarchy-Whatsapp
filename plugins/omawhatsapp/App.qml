@@ -229,7 +229,8 @@ Item {
   readonly property string composerHint: (root.shortcutBindings("send").length ? Shortcuts.label(root.shortcutBindings("send")[0]) : "No shortcut") + " sends · "
     + (root.shortcutBindings("send").indexOf("Enter") >= 0 ? "Shift+Enter" : "Enter") + " adds a line"
   readonly property bool notifyOn: !!root.service && root.service.notificationsEnabled
-  readonly property bool notifyPreviewOn: !root.service || root.service.notificationsPreview
+  readonly property string notificationContent: SettingsPolicy.notificationContent(
+    root.service && root.service.notificationsContent)
   readonly property bool notifyAvailable: !root.service || root.service.notifyAvailable
   readonly property color foreground: Commons.Color.foreground
   readonly property color background: Commons.Color.background
@@ -2344,8 +2345,9 @@ Item {
       if (kind === "notify-mode")
         root.showToast(!root.notifyOn
           ? "notifications off · bar badge only"
-          : (root.notifyPreviewOn ? "notifications on · shows message preview"
-            : "notifications on · chat names only"))
+          : root.notificationContent === "preview" ? "notifications on · sender and preview"
+          : root.notificationContent === "sender" ? "notifications on · sender only"
+          : "notifications on · generic")
     }
     function onControlFailed(message) {
       root.showToast(String(message || "setting could not be changed"))
