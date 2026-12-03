@@ -217,12 +217,16 @@ printf '{"enabled":false}\n' | "$oma" notify-mode
 The command returns `notifications.enabled`, `notifications.content`, and
 `notifications.sound`. Generic is the default, and an old `preview` boolean
 does not change the content level. Sender mode shares the chat name and, in
-groups, the author when available. Preview mode also shares a short line of
-message text. Both sender modes can show the account label in a multi-account
-setup and fall back to a generic notice when direct D-Bus delivery fails.
+groups, the author when available. Preview mode also shares the sender's cached
+photo when available and a short line of message text. Both sender modes can
+show the account label in a multi-account setup and fall back to a generic
+notice when direct D-Bus delivery fails.
 
-The resident app owns the `notify` sweep and its `notify-open` worker. Use
-synthetic settings, demo data or mocks to test notification behavior.
+The resident app owns the `notify` sweep and its `notify-open` worker. The
+Omarchy notification buttons call `notify-action open|reply TOKEN` with an
+opaque reference to the original conversation. Both actions open the app
+without sending a message. Use synthetic settings, demo data or mocks to test
+notification behavior.
 
 
 Account linking is interactive and must be explicitly requested:

@@ -61,17 +61,20 @@ when it stops.
 
 Desktop popups use a generic new-message notice by default, including after an
 upgrade from the old preview toggle. Settings → Notifications → Notification
-content lets you opt into sender names or sender names with a short preview.
-Increasing the level asks for confirmation. People nearby can see these details
-on screen, and the desktop may keep them in notification history. Lowering the
-level applies to future popups. Use the desktop's notification controls to
-clear its existing history.
+content lets you opt into sender names or sender names with a cached profile
+photo and a short preview. Increasing the level asks for confirmation. People
+nearby can see these details on screen, and the desktop may keep names and
+message text in notification history. Lowering the level applies to future
+popups. Use the desktop's notification controls to clear its existing history.
 
 The targeted popup worker receives its text and click target through standard
-input. It passes permitted text to the desktop notification service over D-Bus.
-Chat names, previews and click targets stay out of process arguments and
-OmaWhatsApp logs. If that transport is unavailable or fails, the helper sends a
-generic notice through `notify-send`. Every popup uses the app icon.
+input. It passes permitted text and bounded pixels from the existing photo
+cache to the desktop via D-Bus. Chat names, previews, identifiers and image
+paths stay out of process arguments and OmaWhatsApp logs. Omarchy stores the
+**Open chat** and **Reply** buttons with opaque references. Their chat targets
+live in private app state for up to 25 hours so restored notifications can
+still open the correct chat. If direct delivery fails, the helper sends a
+generic notice through `notify-send`.
 
 An agent connected through `omawhatsapp-mcp` reads what its tools return:
 chat names, message text, contacts, and attachment paths. That content goes

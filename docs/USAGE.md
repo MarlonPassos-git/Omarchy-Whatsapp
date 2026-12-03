@@ -112,15 +112,20 @@ them keeps the chat list warm in the resident service.
 ## Notifications and the bar badge
 
 - Notifications show a generic new-message notice and the app icon by default.
-  Click one to open the chat or the small reply view by the bar. New messages
-  in the same chat can replace its existing popup. One short sound plays per
-  batch unless Omarchy's do not disturb is on.
+  Omarchy groups them under OmaWhatsApp. New messages in the same chat can
+  replace its existing popup, while other chats keep their own cards.
+- **Open chat** opens the full app in that conversation. **Reply** opens the
+  same conversation in the bar's reply view with the composer focused. The
+  buttons also work from Omarchy's recent notification history. **When clicking
+  a notification** sets what happens when you click the card itself.
 - In **Settings → Notifications → Notification content**, choose **Generic**,
-  **Sender only**, or **Sender and preview**. Sender modes show the chat name
-  and, in groups, the author when available. The preview adds a short line of
-  message text. Increasing the level asks for confirmation because people nearby
-  can see the extra content and the desktop may keep it in notification history.
-  Downgrading the level affects future popups.
+  **Sender only**, or **Sender, photo and preview**. Sender modes show the
+  chat name and, in groups, the author when available. The third mode adds the
+  sender's cached profile photo when available and a short line of message
+  text. Increasing the level asks for confirmation because people nearby can
+  see the extra content and the desktop may keep text in notification history.
+  Downgrading the level affects future popups. Sounds are quiet during Omarchy's
+  do not disturb.
 - Muted and archived chats stay silent, and so does the chat you are reading.
   Unmuting starts from now: nothing that arrived meanwhile pops up later.
 - The bar badge counts unread chats, not messages; its tooltip gives both.
@@ -129,8 +134,9 @@ them keeps the chat list warm in the resident service.
 - Settings → Notifications → Status colors on the bar icon: turn it off for a
   plain icon that matches the rest of the bar, with no unread tint, no dimming
   and no crossed bell. Right-click still mutes.
-- Notifications need `notify-send` from libnotify. Sender modes use D-Bus
-  through `python-gobject`. When that path fails, the popup is generic.
+- Notifications need `notify-send` from libnotify. Native Omarchy actions
+  and sender details use D-Bus through `python-gobject`. The fallback shows a
+  generic popup with the default click action.
 
 ## Several accounts
 
