@@ -731,7 +731,14 @@ MAX_DOCTOR_CACHE = 16 * 1024
 NOTIFY_IDS_FILE = "notify-ids.json"
 MAX_NOTIFY_IDS = 64
 NOTIFY_ID_TTL = 60 * 60
-MAX_NOTIFY_IDS_STATE = 16 * 1024
+MAX_NOTIFY_IDS_STATE = 32 * 1024
+NOTIFY_ACTIONS_FILE = "notify-actions.json"
+# Omarchy can reopen up to 24 hours of retained cards. Keep their targets
+# available across app and notification daemon restarts.
+NOTIFY_ACTION_TTL = 25 * 60 * 60
+MAX_NOTIFY_ACTIONS = 320
+MAX_NOTIFY_ACTIONS_STATE = 256 * 1024
+NOTIFY_AVATAR_EDGE = 96
 SYNC_UNIT = "wacli-sync.service"
 SYNC_UNIT_TEMPLATE = "wacli-sync@{name}.service"
 SYNC_UNIT_NAME = re.compile(
@@ -4090,7 +4097,8 @@ class Backend:
                       COALESCE(latest.msg_id, '') AS last_message_id,
                       COALESCE(latest.media_type, '') AS last_media_type,
                       COALESCE(latest.from_me, 0) AS last_from_me,
-                      COALESCE(latest.sender_name, '') AS last_sender
+                      COALESCE(latest.sender_name, '') AS last_sender,
+                      COALESCE(latest.sender_jid, '') AS last_sender_jid
                     FROM chats
                     LEFT JOIN groups ON groups.jid = chats.jid
                     LEFT JOIN contacts ON contacts.jid = chats.jid
@@ -4205,6 +4213,7 @@ class Backend:
                 "last_from_me": bool(row["last_from_me"]),
                 "last_status": last_delivery.get((jid, str(row["last_message_id"] or "")), ""),
                 "last_sender": " ".join(str(row["last_sender"] or "").split())[:MAX_NOTIFY_SENDER],
+                "_last_sender_jid": str(row["last_sender_jid"] or "")[:160],
                 "archived": archived, "pinned": bool(row["pinned"]),
                 "muted": muted,
                 "unread": unread,
@@ -4281,6 +4290,8 @@ class Backend:
             not chat["pinned"], -chat["timestamp"], chat["name"].casefold()))
         visible = merged[:limit]
         self._attach_cached_avatars(visible, accounts)
+        for chat in visible:
+            chat.pop("_last_sender_jid", None)
         return {"ok": True, "query": cleaned, "chats": visible, "accounts": reports}
 
     def acknowledge_notifications(self, jid: str = "") -> dict[str, Any]:
@@ -4347,7 +4358,7 @@ class Backend:
 
     def _deliver_notification(
         self, summary: str = NOTIFY_GENERIC_TITLE, body: str = NOTIFY_GENERIC_BODY,
-        target: dict[str, str] | None = None, *, content: str = "generic",
+        target: dict[str, str] | None = None, *, content: str = "generic", avatar_jid: str = "",
     ) -> bool:
         """Pass targeted popups to a detached worker that can wait for clicks."""
         if target and target.get("jid"):
@@ -4357,6 +4368,8 @@ class Backend:
             }
             if content in ("sender", "preview"):
                 request.update(summary=summary, body=body)
+            if content == "preview" and avatar_jid:
+                request["avatar_jid"] = avatar_jid
             try:
                 child = subprocess.Popen(
                     [sys.executable, str(Path(__file__).resolve().with_name("omawhatsapp")),
@@ -4394,11 +4407,13 @@ class Backend:
         value = self._read_state_json(NOTIFY_IDS_FILE, MAX_NOTIFY_IDS_STATE, {})
         return value if isinstance(value, dict) else {}
 
-    def _notify_ids(self) -> dict[str, int]:
+    def _notify_ids(self, *, transport: str | None = None) -> dict[str, int]:
         now = int(time.time())
         ids: dict[str, int] = {}
         for key, item in self._notify_popups().items():
             if not isinstance(key, str) or key.count("\n") != 1 or not isinstance(item, dict):
+                continue
+            if transport is not None and item.get("transport", "") != transport:
                 continue
             popup = bounded_int(item.get("id"), 0, 0, 2**32 - 1)
             at = bounded_int(item.get("at"), 0, 0, 2**63 - 1)
@@ -4406,14 +4421,15 @@ class Backend:
                 ids[key] = popup
         return ids
 
-    def _remember_notify_id(self, key: str, popup: int, worker: str = "") -> None:
+    def _remember_notify_id(self, key: str, popup: int, worker: str = "", *, transport: str = "") -> None:
         if key.count("\n") != 1 or not 0 < popup < 2**32:
             return
         try:
             with self._state_lock("notify-ids.lock"):
                 current = {k: v for k, v in self._notify_popups().items()
                            if isinstance(k, str) and isinstance(v, dict)}
-                current[key] = {"id": popup, "at": int(time.time()), "worker": worker}
+                current[key] = {"id": popup, "at": int(time.time()),
+                                "worker": worker, "transport": transport}
                 ordered = sorted(current.items(), key=lambda pair: bounded_int(
                     pair[1].get("at"), 0, 0, 2**63 - 1))
                 self._write_state_json(NOTIFY_IDS_FILE, dict(ordered[-MAX_NOTIFY_IDS:]),
@@ -4436,13 +4452,13 @@ class Backend:
         summary = f"{name} · {count} new" if count > 1 else name
         sender = (self._notification_text(chat.get("last_sender"), MAX_NOTIFY_SENDER, markup=True)
                   if chat.get("kind") == "group" else "")
-        if content == "preview":
-            preview = self._notification_text(
-                self._notification_preview(chat), MAX_NOTIFY_BODY, markup=True)
-            body = f"{sender}: {preview}" if sender and preview else sender or preview
-        else:
-            body = sender
-        return self._deliver_notification(summary, body, target, content=content)
+        if content == "sender":
+            return self._deliver_notification(summary, sender, target, content=content)
+        preview = self._notification_text(
+            self._notification_preview(chat), MAX_NOTIFY_BODY, markup=True)
+        body = f"{sender}: {preview}" if sender and preview else sender or preview
+        avatar_jid = chat.get("_last_sender_jid", "") if chat.get("kind") == "group" else target["jid"]
+        return self._deliver_notification(summary, body, target, content=content, avatar_jid=avatar_jid)
 
     @staticmethod
     def _notification_preview(chat: dict[str, Any]) -> str:
@@ -4481,6 +4497,103 @@ class Backend:
             return False
         return True
 
+    def _notification_avatar(
+        self, target: dict[str, Any], jid: Any,
+    ) -> tuple[int, int, int, bool, int, int, bytes] | None:
+        """Give the desktop bounded RGBA pixels from the existing avatar cache."""
+        if (self.avatar_cache is None or not isinstance(jid, str) or len(jid) > 160
+                or not jid.endswith(("@s.whatsapp.net", "@lid"))):
+            return None
+        try:
+            account = self.account(target.get("account"))
+            if jid.endswith("@lid"):
+                with self._using(account):
+                    jid = self._lid_aliases().get(jid, jid)
+            key = self._avatar_key(account, jid)
+            path = self.avatar_cache.paths([key]).get(key)
+            if not path:
+                return None
+            cached = run_bounded([str(PLUGIN_ROOT / "scripts" / "build-inputs"), "--cached"],
+                                 timeout=2, stdout_limit=4096, stderr_limit=4096)
+            if cached.returncode != 0:
+                return None
+            worker = Path(cached.stdout.strip()) / "OmaWhatsApp" / "Inputs" / "omawa-media-worker"
+            # The same limited decoder as the app, with its media path on stdin.
+            result = run_bounded(
+                ["/usr/bin/env", "-u", "__GLX_VENDOR_LIBRARY_NAME", str(worker)],
+                input_bytes=json.dumps({"path": path, "edge": NOTIFY_AVATAR_EDGE}).encode(),
+                timeout=3, stdout_limit=NOTIFY_AVATAR_EDGE**2 * 4 + 1024,
+                stderr_limit=4096, text=False,
+            )
+            if result.returncode != 0:
+                return None
+            header, _, pixels = result.stdout.partition(b"\n")
+            dimensions = json.loads(header)
+            width = int(dimensions["w"])
+            height = int(dimensions["h"])
+            if (0 < width <= NOTIFY_AVATAR_EDGE and 0 < height <= NOTIFY_AVATAR_EDGE
+                    and len(pixels) == width * height * 4):
+                return width, height, width * 4, True, 8, 4, pixels
+        except (OmaWhatsAppError, AvatarCacheError, OSError, ProcessOutputLimitExceeded,
+                subprocess.TimeoutExpired, ValueError, TypeError, KeyError, OverflowError):
+            pass
+        return None
+
+    @staticmethod
+    def _notification_account_id(account: Account) -> str:
+        return hashlib.sha256(account.key.encode()).hexdigest()
+
+    def _notification_actions(self) -> dict[str, Any]:
+        stored = self._read_state_json(NOTIFY_ACTIONS_FILE, MAX_NOTIFY_ACTIONS_STATE, {})
+        now = int(time.time())
+        if not isinstance(stored, dict):
+            return {}
+        return {token: entry for token, entry in stored.items() if isinstance(entry, dict)
+                and bounded_int(entry.get("expires"), 0, 0, 2**63 - 1) > now}
+
+    def _remember_notification_target(self, target: dict[str, Any]) -> str:
+        account = self.account(target.get("account"))
+        jid = str(target.get("jid") or "")
+        if not jid or len(jid) > 160:
+            raise OmaWhatsAppError("Invalid notification target.")
+        token = secrets.token_hex(24)
+        with self._state_lock("notify-actions.lock"):
+            actions = self._notification_actions()
+            actions[token] = {
+                "account": account.name, "store": self._notification_account_id(account),
+                "jid": jid, "expires": int(time.time()) + NOTIFY_ACTION_TTL,
+            }
+            self._write_state_json(NOTIFY_ACTIONS_FILE, dict(list(actions.items())[-MAX_NOTIFY_ACTIONS:]),
+                                   MAX_NOTIFY_ACTIONS_STATE)
+        return token
+
+    def _notification_action_hints(self, target: dict[str, Any], reply_by_default: bool) -> dict[str, str]:
+        """Omarchy persists these buttons alongside the card in its history."""
+        token = self._remember_notification_target(target)
+        command = [str(PLUGIN_ROOT / "bin" / "omawhatsapp"), "notify-action"]
+        open_chat = [*command, "open", token]
+        reply = [*command, "reply", token]
+        return {
+            "omarchy-exec-argv": json.dumps(reply if reply_by_default else open_chat),
+            "omarchy-actions": json.dumps([
+                {"label": "Open chat", "argv": open_chat},
+                {"label": "Reply", "argv": reply},
+            ]),
+        }
+
+    def notify_action(self, action: str, token: str) -> dict[str, Any]:
+        """Open the original chat using an opaque action from a current or restored card."""
+        opened = False
+        if action in ("open", "reply") and re.fullmatch(r"[0-9a-f]{48}", token):
+            entry = self._notification_actions().get(token)
+            if entry and all(isinstance(entry.get(field), str) for field in ("account", "store", "jid")):
+                account = self.account(entry["account"])
+                if self._notification_account_id(account) == entry["store"]:
+                    with self._using(account):
+                        self._chat(entry["jid"])
+                    opened = self._open_notification_target(entry, reply=action == "reply")
+        return {"ok": True, "kind": "notify-action", "opened": opened}
+
     def _notify_dbus_action(self, request: dict[str, Any], key: str, worker: str) -> bool | None:
         """Return whether the popup was clicked, or None to send a generic fallback."""
         try:
@@ -4510,27 +4623,42 @@ class Backend:
                 Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES | Gio.DBusProxyFlags.DO_NOT_AUTO_START,
                 None, NOTIFY_DBUS_INTERFACE, NOTIFY_DBUS_PATH, NOTIFY_DBUS_INTERFACE, None,
             )
-            if not proxy.get_name_owner():
+            owner = proxy.get_name_owner()
+            if not owner:
                 return None
+            transport = f"{proxy.get_connection().get_guid()}/{owner}"
+            avatar = (self._notification_avatar(request["target"], request.get("avatar_jid"))
+                      if request["content"] == "preview" else None)
             proxy.connect("g-signal", on_signal)
             with self._state_lock("notify-delivery.lock"):
                 with self._state_lock("preferences.lock"):
-                    settings = self._preferences()["notifications"]
-                    if not settings["enabled"] or settings["content"] != request["content"]:
-                        # A queued worker cannot restore a previously selected disclosure level.
-                        return None if settings["enabled"] else False
+                    preferences = self._preferences()
+                    settings = preferences["notifications"]
+                    if not settings["enabled"]:
+                        return False
+                    # Recheck disclosure immediately before the D-Bus call.
+                    detailed = settings["content"] == request["content"] and request["content"] != "generic"
+                    summary = request["summary"] if detailed else NOTIFY_GENERIC_TITLE
+                    body = request["body"] if detailed else NOTIFY_GENERIC_BODY
+                    hints = {
+                        "urgency": GLib.Variant("y", 1), "category": GLib.Variant("s", "im.received"),
+                        "suppress-sound": GLib.Variant("b", True),
+                    }
+                    actions = self._notification_action_hints(
+                        request["target"], ui_preference(preferences, "notify_reply"))
+                    hints.update({key: GLib.Variant("s", value) for key, value in actions.items()})
+                    if detailed and avatar is not None:
+                        hints["image-data"] = GLib.Variant("(iiibiiay)", avatar)
                     parameters = GLib.Variant("(susssasa{sv}i)", (
-                        NOTIFY_GENERIC_TITLE, self._notify_ids().get(key, 0), NOTIFY_APP_ICON,
-                        request["summary"], request["body"], ["default", "Open chat"],
-                        {"urgency": GLib.Variant("y", 1), "category": GLib.Variant("s", "im.received"),
-                         "suppress-sound": GLib.Variant("b", True)}, NOTIFY_EXPIRE_MS,
+                        NOTIFY_GENERIC_TITLE, self._notify_ids(transport=transport).get(key, 0),
+                        NOTIFY_APP_ICON, summary, body, ["default", "Open chat"], hints, NOTIFY_EXPIRE_MS,
                     ))
                     (popup,) = proxy.call_sync(
                         "Notify", parameters, Gio.DBusCallFlags.NO_AUTO_START, 3000, None,
                     ).unpack()
                 if not popup:
                     return None
-                self._remember_notify_id(key, popup, worker)
+                self._remember_notify_id(key, popup, worker, transport=transport)
         except (GLib.Error, OmaWhatsAppError, TypeError, ValueError, OverflowError):
             # D-Bus errors can echo the supplied arguments. Keep them out of logs.
             return None
@@ -4555,7 +4683,7 @@ class Backend:
                 command = self._notification_command()
                 if key:
                     command.extend(["--print-id", "--action=default=Open chat"])
-                    previous = self._notify_ids().get(key)
+                    previous = self._notify_ids(transport="").get(key)
                     if previous:
                         command.append(f"--replace-id={previous}")
                 command.extend(["--", NOTIFY_GENERIC_TITLE, NOTIFY_GENERIC_BODY])
@@ -4613,9 +4741,10 @@ class Backend:
         key = self._notify_key(target) if target.get("jid") else ""
         worker = secrets.token_hex(16)
         clicked = None
-        if ("command" not in request and key and request.get("content") in ("sender", "preview")
-                and isinstance(request.get("summary"), str) and isinstance(request.get("body"), str)):
-            clicked = self._notify_dbus_action(request, key, worker)
+        if "command" not in request and key and request.get("content") in NOTIFY_CONTENT_MODES:
+            if request["content"] == "generic" or (isinstance(request.get("summary"), str)
+                                                   and isinstance(request.get("body"), str)):
+                clicked = self._notify_dbus_action(request, key, worker)
         if clicked is None:
             clicked = self._notify_legacy_action(key, worker)
 
@@ -4628,19 +4757,23 @@ class Backend:
             current = self._notify_popups().get(key)
             if isinstance(current, dict) and current.get("worker") != worker:
                 return closed
-        shell = OMARCHY_SHELL if OMARCHY_SHELL.exists() else Path(shutil.which("omarchy-shell") or "")
-        if not str(shell) or not shell.exists():
-            return {"ok": True, "kind": "notify-open", "opened": False}
+        reply = ui_preference(self._preferences(), "notify_reply")
+        return {"ok": True, "kind": "notify-open", "opened": self._open_notification_target(target, reply=reply)}
+
+    def _open_notification_target(self, target: dict[str, Any], *, reply: bool) -> bool:
+        shell = OMARCHY_SHELL if OMARCHY_SHELL.exists() else shutil.which("omarchy-shell")
+        if not shell:
+            return False
         token = self.prepare_handoff("notification", {
             "account": str(target.get("account") or ""), "jid": str(target["jid"])})
         payload = json.dumps({"handoff": token})
-        surface = "openDropdown" if ui_preference(self._preferences(), "notify_reply") else "openApp"
+        surface = "openDropdown" if reply else "openApp"
         try:
-            run_bounded([str(shell), PLUGIN_ID, surface, payload], timeout=10,
-                        stdout_limit=4096, stderr_limit=4096)
+            result = run_bounded([str(shell), PLUGIN_ID, surface, payload], timeout=10,
+                                 stdout_limit=4096, stderr_limit=4096)
         except (ProcessOutputLimitExceeded, subprocess.TimeoutExpired, OSError):
-            return {"ok": True, "kind": "notify-open", "opened": False}
-        return {"ok": True, "kind": "notify-open", "opened": True}
+            return False
+        return result.returncode == 0
 
     def set_notifications(self, enabled: Any = None, preview: Any = None,
                           sound: Any = None, *, content: Any = None) -> dict[str, Any]:
@@ -4800,14 +4933,9 @@ class Backend:
             else:
                 failed += 1
                 retain(item)
-        overflow = len(pending) - MAX_NOTIFY_BURST
-        if overflow > 0:
-            if self._deliver_notification():
-                sent += 1
-            else:
-                failed += overflow
-                for item in pending[MAX_NOTIFY_BURST:]:
-                    retain(item)
+        queued = pending[MAX_NOTIFY_BURST:]
+        for item in queued:
+            retain(item)
         for account in accounts:
             watermark = delivery_watermarks.get(account.key)
             if watermark is None:
@@ -4819,6 +4947,8 @@ class Backend:
         played = bool(sent) and settings.get("sound") is not False and self._play_message_sound()
         result = {"ok": True, "kind": "notify", "enabled": True, "sent": sent,
                   "failed": failed, "pending": len(pending), "sound": played}
+        if queued:
+            result["queued"] = len(queued)
         if seeded:
             result["seeded"] = True
             result["seeded_accounts"] = seeded
@@ -8181,6 +8311,9 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("about")
     commands.add_parser("save-media")
     commands.add_parser("notify-open")
+    notification_action = commands.add_parser("notify-action")
+    notification_action.add_argument("action", choices=("open", "reply"))
+    notification_action.add_argument("token")
     commands.add_parser("prepare-link")
     commands.add_parser("consume-handoff")
     link_token = commands.add_parser("link-token")
@@ -8235,6 +8368,12 @@ def main() -> int:
                     exc, "OmaWhatsApp could not recover background sync."
                 ),
             }, 1)
+    if args.command == "notify-action":
+        try:
+            return emit(backend.notify_action(args.action, args.token))
+        except OmaWhatsAppError:
+            return emit({"ok": False, "kind": "notify-action", "opened": False,
+                         "error": "This notification's chat is no longer available."}, 1)
     if args.command == "link-token":
         try:
             data = backend.consume_handoff(args.token, "link")

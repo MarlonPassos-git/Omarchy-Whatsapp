@@ -251,11 +251,11 @@ Rectangle {
           : (notifyOn ? "Right-click the bar icon to mute desktop notifications."
             : "Muted; the bar still counts unread chats. Right-click the bar icon to turn them back on."),
         checked: notifyOn, available: notifyAvailable || notifyOn, busy: controlBusy },
-      { kind: "toggle", key: "notify_reply", title: "Reply from the bar when clicking a notification",
-        subtitle: value("notifyReply", true)
-          ? "A small reply view opens by the bar on that chat; Esc closes it."
-          : "Clicking a notification opens the full app on that chat.",
-        checked: value("notifyReply", true), available: notifyOn, busy: busy },
+      { kind: "choice", key: "notify_reply", title: "When clicking a notification",
+        subtitle: "The notification has its own Open chat and Reply buttons.",
+        current: value("notifyReply", true), prefix: "settingChoice-notify_reply-",
+        available: live && notifyOn && !busy,
+        options: [{ value: false, label: "Open chat" }, { value: true, label: "Reply from the bar" }] },
       { kind: "toggle", key: "notify_sound", title: "Sound",
         subtitle: value("notificationsSound", true)
           ? "One short sound per batch of new messages; silent while Omarchy's do not disturb is on."
@@ -266,7 +266,7 @@ Rectangle {
         current: notificationContent, prefix: "settingChoice-notify_content-",
         available: demoMode || (live && !controlBusy),
         options: [{ value: "generic", label: "Generic" }, { value: "sender", label: "Sender only" },
-                  { value: "preview", label: "Sender and preview" }] },
+                  { value: "preview", label: "Sender, photo and preview" }] },
       { kind: "toggle", key: "show_unread_count", title: "Unread count in the bar",
         subtitle: "A local badge on the bar icon.",
         checked: value("showUnreadCount", true), busy: busy },
@@ -526,7 +526,7 @@ Rectangle {
         objectName: "notificationContentWarning"
         width: parent.width
         text: (notificationContentConfirm.pending === "preview"
-          ? "Notifications will show sender names and a short message preview."
+          ? "Notifications will show names, a sender photo when cached, and a short message preview."
           : "Notifications will show chat names and, in groups, sender names.")
           + " People nearby can see this content, and your desktop may keep it in notification history."
         wrapMode: Text.Wrap

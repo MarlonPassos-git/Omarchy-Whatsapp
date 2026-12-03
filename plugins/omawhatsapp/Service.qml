@@ -2595,7 +2595,8 @@ Item {
       var payload = root.parseJson(notifyOutput.text)
       if (payload && payload.ok === true && payload.available === false)
         root.notifyAvailable = false
-      if (root.notifyPending) notifyDebounce.restart()
+      if (root.notifyPending || (payload && payload.ok === true && Number(payload.queued) > 0))
+        notifyDebounce.restart()
     }
   }
 

@@ -9,6 +9,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 source = Path(__file__).resolve().parents[1] / "native" / "inputs.cpp"
@@ -38,6 +39,8 @@ with os.fdopen(lockfd, "w") as lock:
     target = cache / key
     module = target / "OmaWhatsApp" / "Inputs"
     if not (module / "libomainputs.so").is_file() or not (module / "omawa-media-worker").is_file():
+        if sys.argv[1:] == ["--cached"]:
+            raise SystemExit(1)
         temp = Path(tempfile.mkdtemp(prefix="build-", dir=cache))
         try:
             out = temp / "OmaWhatsApp" / "Inputs"
