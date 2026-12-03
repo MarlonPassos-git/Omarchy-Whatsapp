@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Follow changes to the system audio output during voice note playback,
+  recording previews and video playback. [#37](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/37)
+
 ## 0.20.1 — Connection status, second accounts and image previews
 
 - Show a connected account as connected again. On systemd 262, journalctl lists
