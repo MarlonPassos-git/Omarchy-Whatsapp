@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Move between the chat list and conversation history, reach the sidebar
+  actions and filters, and assign four directional shortcuts in Settings. [#38](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/38)
+- Navigate Settings sections and controls with the keyboard. Ctrl+H/J/K/L
+  also work while typing in a field. [#39](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/39)
+
+### Fixed
+
+- Follow changes to the system audio output during voice note playback,
+  recording previews and video playback. [#37](https://github.com/MoizIbnYousaf/Omarchy-Whatsapp/pull/37)
+
 ## 0.20.1 — Connection status, second accounts and image previews
 
 - Show a connected account as connected again. On systemd 262, journalctl lists
