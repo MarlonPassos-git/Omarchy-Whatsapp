@@ -29,7 +29,7 @@ jobs:
       - name: Install pinned test prerequisites
         run: >-
           pacman -Syu --noconfirm
-          bash coreutils curl ffmpeg findutils gcc git inotify-tools jq make pkgconf python
+          bash coreutils curl dbus ffmpeg findutils gcc git inotify-tools jq make pkgconf python python-gobject
           qt6-declarative qt6-imageformats kimageformats qt6-multimedia ripgrep systemd tar
           util-linux wl-clipboard xdg-utils zenity gtk4
 

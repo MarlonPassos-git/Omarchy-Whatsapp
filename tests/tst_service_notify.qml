@@ -54,10 +54,19 @@ TestCase {
     verify(!process.running)
   }
   // The owner asked for a way to silence notifications from the bar icon.
-  function finishControl(service, enabled) {
+  function test_queued_conversations_schedule_another_batch() {
+    var service = createService()
+    var process = findChild(service, "notifyProcess")
+    verify(!service.notifyPending)
+    process.stdout.text = JSON.stringify({ ok: true, sent: 5, queued: 2 })
+    process.exited(0)
+    tryVerify(function() { return process.running }, 3000)
+  }
+
+  function finishControl(service, enabled, content) {
     var control = findChild(service, "controlProcess")
     control.stdout.text = JSON.stringify({ ok: true, kind: "notify-mode",
-      notifications: { enabled: enabled, preview: true, sound: true } })
+      notifications: { enabled: enabled, content: content || "generic", sound: true } })
     control.running = false
     control.exited(0)
   }
@@ -72,11 +81,22 @@ TestCase {
     compare(service.lastOsdMessage, "WhatsApp notifications muted")
     compare(control.command[1], "notify-mode")
     compare(JSON.parse(control.payload).enabled, false)
-    compare(JSON.parse(control.payload).preview, undefined, "only the switch changes")
+    compare(JSON.parse(control.payload).content, undefined, "only the switch changes")
     finishControl(service, false)
     service.refreshFromStore()
     wait(1300)
     verify(!findChild(service, "notifyProcess").running, "no popup and no sound while muted")
+  }
+
+  function test_explicit_content_write_uses_stdin_and_applies_the_saved_choice() {
+    var service = createService()
+    var control = findChild(service, "controlProcess")
+    compare(service.notificationsContent, "generic")
+    verify(service.setNotifications(null, "sender"))
+    compare(control.command, [service.helper, "notify-mode"])
+    compare(JSON.parse(control.payload), { content: "sender" })
+    finishControl(service, true, "sender")
+    compare(service.notificationsContent, "sender")
   }
 
   function test_right_click_again_unmutes() {

@@ -111,10 +111,21 @@ them keeps the chat list warm in the resident service.
 
 ## Notifications and the bar badge
 
-- A private desktop notification per chat with new messages: a generic notice
-  and app icon, one short sound unless Omarchy's do not disturb is on, and a
-  click that opens the chat or a small reply view by the bar. Chat names,
-  message text and photos stay inside the app.
+- Notifications show a generic new-message notice and the app icon by default.
+  Omarchy groups them under OmaWhatsApp. New messages in the same chat can
+  replace its existing popup, while other chats keep their own cards.
+- **Open chat** opens the full app in that conversation. **Reply** opens the
+  same conversation in the bar's reply view with the composer focused. The
+  buttons also work from Omarchy's recent notification history. **When clicking
+  a notification** sets what happens when you click the card itself.
+- In **Settings → Notifications → Notification content**, choose **Generic**,
+  **Sender only**, or **Sender, photo and preview**. Sender modes show the
+  chat name and, in groups, the author when available. The third mode adds the
+  sender's cached profile photo when available and a short line of message
+  text. Increasing the level asks for confirmation because people nearby can
+  see the extra content and the desktop may keep text in notification history.
+  Downgrading the level affects future popups. Sounds are quiet during Omarchy's
+  do not disturb.
 - Muted and archived chats stay silent, and so does the chat you are reading.
   Unmuting starts from now: nothing that arrived meanwhile pops up later.
 - The bar badge counts unread chats, not messages; its tooltip gives both.
@@ -123,7 +134,9 @@ them keeps the chat list warm in the resident service.
 - Settings → Notifications → Status colors on the bar icon: turn it off for a
   plain icon that matches the rest of the bar, with no unread tint, no dimming
   and no crossed bell. Right-click still mutes.
-- Notifications need `notify-send` from libnotify.
+- Notifications need `notify-send` from libnotify. Native Omarchy actions
+  and sender details use D-Bus through `python-gobject`. The fallback shows a
+  generic popup with the default click action.
 
 ## Several accounts
 
@@ -152,7 +165,7 @@ them keeps the chat list warm in the resident service.
 | Section | What it holds |
 |---|---|
 | Reading | Mark read on open, mark read on reply, show me online (needed to see presence and to show typing) |
-| Notifications | Desktop notifications, reply from the notification, message text, sound, unread badge, dropdown size |
+| Notifications | Desktop notifications, reply from the notification, notification content, sound, unread badge, dropdown size |
 | Chats | Signature, Enter sends, chat photos, list density, time format, message box height |
 | Media | Automatic downloads, chat photo refresh |
 | Sync & storage | Background sync, start with the system, Quit, letting AI agents use WhatsApp, removing it from this computer, storage used |

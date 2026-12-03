@@ -41,7 +41,7 @@ TestCase {
       property bool offlineMode: false
       property bool syncActive: true
       property bool notificationsEnabled: true
-      property bool notificationsPreview: false
+      property string notificationsContent: "generic"
       property bool notifyAvailable: true
       property bool sendReadReceipts: false
       property bool showUnreadCount: true

@@ -31,7 +31,7 @@ TestCase {
       property bool autoRefreshAvatars: true
       property bool autoDownloadMedia: true
       property bool notificationsEnabled: true
-      property bool notificationsPreview: true
+      property string notificationsContent: "generic"
       property bool notificationsSound: true
       property bool notifyAvailable: true
       property bool showUnreadCount: true
@@ -57,8 +57,11 @@ TestCase {
       function record(name, args) { calls = calls.concat([{ name: name, args: args }]) }
       function setPreference(key, value, account) {
         record("setPreference", account === undefined ? [key, value] : [key, value, account]); return true }
-      function setNotifications(enabled, preview, sound) {
-        record("setNotifications", [enabled, preview, sound === undefined ? null : sound]); return true }
+      function setNotifications(enabled, content, sound) {
+        record("setNotifications", [enabled, content, sound === undefined ? null : sound])
+        if (content !== null) notificationsContent = content
+        return true
+      }
       function setAutoDownloadMedia(enabled) { record("setAutoDownloadMedia", [enabled]); return true }
       function setOnline(online, account) {
         record("setOnline", account === undefined ? [online] : [online, account]); return true }
@@ -125,7 +128,7 @@ TestCase {
     compare(last(h.service).name, "setNotifications")
     keyClick(Qt.Key_J)
     h.service.notificationsSound = false
-    verify(findChild(h.view, "setting-notify_reply").activeFocus, "a settings refresh keeps keyboard focus")
+    verify(findChild(h.view, "settingChoice-notify_reply-false").activeFocus, "a settings refresh keeps keyboard focus")
     keyClick(Qt.Key_K, Qt.ControlModifier)
     verify(toggle.activeFocus)
     keyClick(Qt.Key_H)
@@ -194,6 +197,85 @@ TestCase {
       compare(last(h.service).name, cases[i][2], cases[i][1])
       compare(last(h.service).args, cases[i][3], cases[i][1])
     }
+  }
+
+  function test_notification_content_requires_confirmation_for_each_increase() {
+    var h = create()
+    h.view.openSection("notifications")
+    var generic = findChild(h.view, "settingChoice-notify_content-generic")
+    var sender = findChild(h.view, "settingChoice-notify_content-sender")
+    var preview = findChild(h.view, "settingChoice-notify_content-preview")
+    var dialog = findChild(h.view, "notificationContentConfirm")
+    verify(generic.chosen)
+
+    sender.forceActiveFocus()
+    keyClick(Qt.Key_Space)
+    tryCompare(dialog, "opened", true)
+    var warning = findChild(dialog, "notificationContentWarning")
+    verify(warning.text.includes("People nearby"))
+    verify(warning.text.includes("notification history"))
+    compare(h.service.calls.length, 0)
+    verify(generic.chosen)
+    keyClick(Qt.Key_Escape)
+    tryCompare(dialog, "opened", false)
+    verify(generic.chosen)
+    compare(h.service.calls.length, 0)
+
+    mouseClick(sender)
+    tryCompare(dialog, "opened", true)
+    mouseClick(findChild(dialog, "confirmNotificationContent"))
+    tryCompare(sender, "chosen", true)
+    compare(last(h.service).args, [null, "sender", null])
+
+    mouseClick(preview)
+    tryCompare(dialog, "opened", true)
+    verify(warning.text.includes("sender photo"))
+    verify(warning.text.includes("message preview"))
+    verify(sender.chosen)
+    mouseClick(findChild(dialog, "confirmNotificationContent"))
+    tryCompare(preview, "chosen", true)
+    compare(last(h.service).args, [null, "preview", null])
+
+    mouseClick(sender)
+    verify(!dialog.visible)
+    tryCompare(sender, "chosen", true)
+    mouseClick(generic)
+    verify(!dialog.visible)
+    tryCompare(generic, "chosen", true)
+    compare(last(h.service).args, [null, "generic", null])
+  }
+
+  function test_notification_click_destination_is_independent_of_content() {
+    var h = create()
+    h.view.openSection("notifications")
+    mouseClick(findChild(h.view, "settingChoice-notify_reply-false"))
+    compare(last(h.service).name, "setPreference")
+    compare(last(h.service).args, ["notify_reply", false])
+    verify(findChild(h.view, "settingChoice-notify_content-generic").chosen)
+  }
+
+  function test_notification_content_in_demo_stays_local() {
+    var h = create({ demoMode: true, narrow: true })
+    h.service.notificationsContent = "preview"
+    h.view.openSection("notifications")
+    verify(findChild(h.view, "settingChoice-notify_content-generic").chosen)
+    mouseClick(findChild(h.view, "settingChoice-notify_content-sender"))
+    var dialog = findChild(h.view, "notificationContentConfirm")
+    tryCompare(dialog, "opened", true)
+    var cancel = findChild(dialog, "cancelNotificationContent")
+    var confirm = findChild(dialog, "confirmNotificationContent")
+    tryCompare(cancel, "activeFocus", true)
+    keyClick(Qt.Key_Tab)
+    verify(confirm.activeFocus)
+    keyClick(Qt.Key_Tab)
+    verify(cancel.activeFocus)
+    keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+    verify(confirm.activeFocus)
+    keyClick(Qt.Key_Space)
+    tryCompare(dialog, "opened", false)
+    tryCompare(findChild(h.view, "settingChoice-notify_content-sender"), "chosen", true)
+    compare(h.service.calls, [])
+    compare(h.service.notificationsContent, "preview")
   }
 
   function test_shortcut_editor_survives_save_busy_and_failure_transitions() {
