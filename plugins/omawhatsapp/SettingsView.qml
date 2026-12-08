@@ -2,10 +2,12 @@ import QtQuick
 import QtQuick.Window
 import QtQml.Models
 import QtQuick.Controls
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Tint.js" as Tint
+import "SettingsPolicy.js" as SettingsPolicy
 
 // Settings as a full window view, in the manner of Omarchy's own apps: a
 // section list on the left, one scrollable page on the right, every row a
@@ -34,10 +36,18 @@ Rectangle {
   property string unlinkConfirming: ""
   // Remove from this computer waits for a second click too.
   property bool removeConfirming: false
-  onCurrentChanged: { unlinkConfirming = ""; removeConfirming = false }
+  onCurrentChanged: {
+    unlinkConfirming = ""
+    removeConfirming = false
+    notificationContentConfirm.close()
+  }
   // In the narrow layout the section list and a section page take turns.
   property bool narrowPage: false
   readonly property bool live: !demoMode && !!service
+  readonly property bool notificationContentConfirmationOpen: notificationContentConfirm.visible
+  property string demoNotificationContent: "generic"
+  readonly property string notificationContent: SettingsPolicy.notificationContent(
+    demoMode ? demoNotificationContent : value("notificationsContent", "generic"))
 
   color: background
 
@@ -112,6 +122,12 @@ Rectangle {
   }
 
   Keys.onPressed: function(event) {
+    if (notificationContentConfirmationOpen) {
+      if (event.key === Qt.Key_Escape) cancelNotificationContentConfirmation()
+      else cancelNotificationContent.forceActiveFocus(Qt.TabFocusReason)
+      event.accepted = true
+      return
+    }
     var focused = settings.Window.window.activeFocusItem
     if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
         && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
@@ -156,7 +172,7 @@ Rectangle {
       sequences: settings.app && settings.app.shortcutOverrides
         && Object.prototype.hasOwnProperty.call(settings.app.shortcutOverrides, modelData.action)
         ? settings.app.shortcutSequences(modelData.action) : [modelData.sequence]
-      enabled: settings.visible
+      enabled: settings.visible && !notificationContentConfirm.visible
       context: Qt.WindowShortcut
       onActivated: settings.navigate(modelData.key)
     }
@@ -173,10 +189,15 @@ Rectangle {
   function refreshAbout() {
     if (live && typeof service.refreshAbout === "function") service.refreshAbout()
   }
-  onVisibleChanged: if (visible) {
+  onVisibleChanged: {
+    if (!visible) {
+      notificationContentConfirm.close()
+      return
+    }
     focusSections()
     unlinkConfirming = ""
     removeConfirming = false
+    demoNotificationContent = "generic"
     refreshAbout()
   }
   // Demo captures show repository-owned figures, never this machine's.
@@ -197,8 +218,8 @@ Rectangle {
   function rowsFor(section) {
     var busy = value("settingsWriting", false)
     var controlBusy = value("controlWriting", false)
-    var notifyOn = value("notificationsEnabled", false)
-    var notifyAvailable = value("notifyAvailable", true)
+    var notifyOn = demoMode || value("notificationsEnabled", false)
+    var notifyAvailable = demoMode || value("notifyAvailable", true)
     var multi = value("multiAccount", false)
     var offline = value("offlineMode", false)
     var about = demoMode ? demoAbout : (value("about", ({})) || ({}))
@@ -227,7 +248,7 @@ Rectangle {
     if (section === "notifications") return [
       { kind: "toggle", key: "notify", title: "Desktop notifications",
         subtitle: !notifyAvailable ? "Needs notify-send from libnotify."
-          : (notifyOn ? "Private popups hide chat names, message text and photos. Right-click the bar icon to mute everything."
+          : (notifyOn ? "Right-click the bar icon to mute desktop notifications."
             : "Muted; the bar still counts unread chats. Right-click the bar icon to turn them back on."),
         checked: notifyOn, available: notifyAvailable || notifyOn, busy: controlBusy },
       { kind: "toggle", key: "notify_reply", title: "Reply from the bar when clicking a notification",
@@ -240,6 +261,12 @@ Rectangle {
           ? "One short sound per batch of new messages; silent while Omarchy's do not disturb is on."
           : "Notifications arrive without sound.",
         checked: value("notificationsSound", true), available: notifyOn, busy: controlBusy },
+      { kind: "choice", key: "notify_content", title: "Notification content",
+        subtitle: "Generic hides names and message text. Sender only shows the chat name and the author in groups.",
+        current: notificationContent, prefix: "settingChoice-notify_content-",
+        available: demoMode || (live && !controlBusy),
+        options: [{ value: "generic", label: "Generic" }, { value: "sender", label: "Sender only" },
+                  { value: "preview", label: "Sender and preview" }] },
       { kind: "toggle", key: "show_unread_count", title: "Unread count in the bar",
         subtitle: "A local badge on the bar icon.",
         checked: value("showUnreadCount", true), busy: busy },
@@ -407,8 +434,34 @@ Rectangle {
     return live && service.unlinkAccount(name, name)
   }
 
+  function cancelNotificationContentConfirmation() {
+    notificationContentConfirm.close()
+  }
+
+  function chooseNotificationContent(next) {
+    if (notificationContentConfirmationOpen || next === notificationContent
+        || (!demoMode && (!live || value("controlWriting", false))))
+      return false
+    var modes = SettingsPolicy.notificationContentModes
+    if (modes.indexOf(next) > modes.indexOf(notificationContent)) {
+      notificationContentConfirm.pending = next
+      notificationContentConfirm.open()
+      return true
+    }
+    return saveNotificationContent(next)
+  }
+
+  function saveNotificationContent(next) {
+    if (demoMode) {
+      demoNotificationContent = next
+      return true
+    }
+    return live && service.setNotifications(null, next)
+  }
+
   function runRow(row, next) {
     if (!row) return false
+    if (row.key === "notify_content") return chooseNotificationContent(next)
     if (row.key === "time_format" && demoMode) {
       if (app) app.demoTimeFormat = next
       return true
@@ -416,7 +469,6 @@ Rectangle {
     if (!live) return false
     switch (row.key) {
     case "notify": return service.setNotifications(next, null)
-    case "notify_preview": return service.setNotifications(null, next)
     case "notify_sound": return service.setNotifications(null, null, next)
     case "auto_download_media": return service.setAutoDownloadMedia(next)
     case "online": return service.setOnline(next)
@@ -432,6 +484,89 @@ Rectangle {
     case "link": return service.accountOperations.linkAccount(next)
     default: return service.setPreference(row.key, next)
     }
+  }
+
+  Popup {
+    id: notificationContentConfirm
+    objectName: "notificationContentConfirm"
+    property string pending: ""
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(Style.space(460), settings.width - Style.space(28))
+    height: notificationContentColumn.implicitHeight + 2 * padding
+    padding: Style.space(14)
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+
+    background: Rectangle {
+      color: settings.background
+      radius: Style.cornerRadius
+      border.color: settings.accent
+    }
+
+    contentItem: Column {
+      id: notificationContentColumn
+      spacing: Style.space(12)
+      Accessible.role: Accessible.Dialog
+      Accessible.name: notificationContentTitle.text
+      Keys.onEscapePressed: notificationContentConfirm.close()
+
+      Text {
+        textFormat: Text.PlainText
+        id: notificationContentTitle
+        text: "Show more in notifications?"
+        color: settings.foreground
+        font.family: settings.fontFamily
+        font.pixelSize: Style.font.heading
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        objectName: "notificationContentWarning"
+        width: parent.width
+        text: (notificationContentConfirm.pending === "preview"
+          ? "Notifications will show sender names and a short message preview."
+          : "Notifications will show chat names and, in groups, sender names.")
+          + " People nearby can see this content, and your desktop may keep it in notification history."
+        wrapMode: Text.Wrap
+        color: settings.foreground
+        font.family: settings.fontFamily
+        font.pixelSize: Style.font.body
+      }
+
+      Row {
+        anchors.right: parent.right
+        spacing: Style.space(8)
+
+        Controls.Button {
+          id: cancelNotificationContent
+          objectName: "cancelNotificationContent"
+          text: "Cancel"
+          KeyNavigation.priority: KeyNavigation.BeforeItem
+          KeyNavigation.tab: acceptNotificationContent
+          KeyNavigation.backtab: acceptNotificationContent
+          onClicked: notificationContentConfirm.close()
+        }
+
+        Controls.Button {
+          id: acceptNotificationContent
+          objectName: "confirmNotificationContent"
+          text: "Show more"
+          highlighted: true
+          KeyNavigation.priority: KeyNavigation.BeforeItem
+          KeyNavigation.tab: cancelNotificationContent
+          KeyNavigation.backtab: cancelNotificationContent
+          onClicked: {
+            settings.saveNotificationContent(notificationContentConfirm.pending)
+            notificationContentConfirm.close()
+          }
+        }
+      }
+    }
+
+    onOpened: cancelNotificationContent.forceActiveFocus(Qt.TabFocusReason)
+    onClosed: pending = ""
   }
 
   // ------------------------------------------------------------- header
@@ -1115,13 +1250,15 @@ Rectangle {
           font.family: settings.fontFamily
           font.pixelSize: Style.font.caption
         }
-        Row {
+        Flow {
+          width: parent.width
           spacing: Style.space(6)
           Repeater {
             model: (row.options || []).length
             delegate: KeyboardChoice {
               required property int index
               option: (row.options || [])[index] || ({})
+              enabled: row.available !== false
               Accessible.checked: chosen
               readonly property bool chosen: String(row.current) === String(option.value)
               objectName: String(row.prefix || "") + String(option.value)
