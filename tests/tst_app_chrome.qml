@@ -224,6 +224,82 @@ TestCase {
     Oma.App { width: 1000; height: 700 }
   }
 
+  function test_control_navigation_follows_pane_positions_and_preserves_the_draft() {
+    var messages = [
+      {id: "latest", text: "Latest", sender: "Synthetic", timestamp: 1787540150, from_me: false},
+      {id: "older", text: "Older", sender: "Synthetic", timestamp: 1787540100, from_me: false}
+    ]
+    var h = createHarness({messages: messages, shortcuts: {
+      panePrevious: ["Ctrl+H"], paneNext: ["Ctrl+L"],
+      paneUp: ["Ctrl+K"], paneDown: ["Ctrl+J"], switchChat: ["Ctrl+Shift+K"]
+    }})
+    var composer = findChild(h.app, "composerInput")
+    h.app.focusComposer()
+    tryVerify(function() { return composer.activeFocus })
+    composer.text = "Unsent draft"
+
+    keyClick(Qt.Key_H, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "chats")
+    keyClick(Qt.Key_L, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "messages")
+    keyClick(Qt.Key_K, Qt.ControlModifier)
+    compare(h.app.cursorIndex, 1)
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "messages")
+    compare(h.app.cursorIndex, 0)
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    tryVerify(function() { return composer.activeFocus })
+    compare(composer.text, "Unsent draft")
+    keyClick(Qt.Key_K, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "messages")
+    compare(h.service.sentTexts.length, 0)
+  }
+
+  function test_control_navigation_reaches_filters_and_enter_opens_the_history() {
+    var h = createHarness({shortcuts: {
+      panePrevious: ["Ctrl+H"], paneNext: ["Ctrl+L"],
+      paneUp: ["Ctrl+K"], paneDown: ["Ctrl+J"], switchChat: ["Ctrl+Shift+K"]
+    }})
+    h.app.focusChats()
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    compare(h.app.chatCursorIndex, 1)
+    keyClick(Qt.Key_K, Qt.ControlModifier)
+    compare(h.app.chatCursorIndex, 0)
+    compare(h.app.keyboardContext, "chats")
+    keyClick(Qt.Key_K, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "chat-views")
+    compare(h.app.chatView, "all")
+    keyClick(Qt.Key_L, Qt.ControlModifier)
+    compare(h.app.chatView, "unread")
+    keyClick(Qt.Key_Left)
+    compare(h.app.chatView, "all")
+    keyClick(Qt.Key_K, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "chat-search")
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "chat-views")
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    compare(h.app.keyboardContext, "chats")
+    compare(h.app.chatCursorIndex, 0)
+    keyClick(Qt.Key_J, Qt.ControlModifier)
+    keyClick(Qt.Key_Return)
+    compare(h.service.selectedChatJid, otherChat.jid)
+    compare(h.app.keyboardContext, "messages")
+  }
+
+  function test_next_pane_opens_the_highlighted_chat_in_a_narrow_window() {
+    var h = createHarness({shortcuts: {panePrevious: ["Ctrl+H"], paneNext: ["Ctrl+L"]}})
+    findChild(h.app, "omawhatsappWindow").width = 400
+    tryVerify(function() { return h.app.narrow })
+    h.app.focusChats()
+    keyClick(Qt.Key_Down)
+    keyClick(Qt.Key_L, Qt.ControlModifier)
+    compare(h.service.selectedChatJid, otherChat.jid)
+    compare(h.app.keyboardContext, "messages")
+    verify(h.app.narrowConversation)
+    keyClick(Qt.Key_H, Qt.ControlModifier)
+    verify(!h.app.narrowConversation)
+  }
+
   function test_alt_number_opens_each_position_data() {
     var rows = []
     for (var n = 1; n <= 9; n++) rows.push({tag: "chat-" + n, position: n})
