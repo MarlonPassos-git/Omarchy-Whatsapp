@@ -763,17 +763,65 @@ Item {
       messageList.positionViewAtIndex(root.cursorIndex, ListView.Contain)
   }
 
-  function focusChats() {
+  function focusChats(preferredIndex) {
     if (root.narrow) {
       root.narrowConversation = false
       root.narrowSearchOpen = false
     } else if (root.sidebarCollapsed) {
       root.sidebarCollapsed = false
     }
-    keyboardNavigation.enterChats(root.visibleChats.length, root.currentChatIndex())
+    var index = preferredIndex === undefined ? root.currentChatIndex() : preferredIndex
+    keyboardNavigation.enterChats(root.visibleChats.length, index)
     keyboardHome.forceActiveFocus()
     if (root.visibleChats.length > 0)
       chatList.positionViewAtIndex(root.chatCursorIndex, ListView.Contain)
+  }
+
+  function movePaneFocus(direction) {
+    var context = root.keyboardContext
+    if (context === "chat-views") {
+      root.focusChatView(keyboardNavigation.chatViewIndex + direction)
+      return
+    }
+
+    var onChatList = context === "chats" || context === "chat-search"
+    if (direction < 0 && !onChatList) root.focusChats()
+    if (direction > 0 && onChatList) {
+      if (root.visibleChats.length > 0 && root.chatCursorIndex !== root.currentChatIndex())
+        root.openChatCursor("messages")
+      else if (root.selectedChat) root.focusMessages()
+    }
+  }
+
+  function moveVerticalFocus(direction) {
+    var up = direction < 0
+    switch (root.keyboardContext) {
+    case "composer":
+      if (up && root.selectedChat) root.focusMessages()
+      break
+    case "messages":
+      if (!up && root.cursorIndex === 0) root.focusComposer()
+      else root.moveCursor(direction)
+      break
+    case "message-search":
+      if (!up) root.focusMessages()
+      break
+    case "chat-search":
+      if (!up) root.focusCurrentChatView()
+      break
+    case "chat-views":
+      if (up) root.focusChatSearch()
+      else root.focusChats(0)
+      break
+    case "chats":
+      if (up && root.chatCursorIndex === 0) root.focusCurrentChatView()
+      else root.moveChatCursor(direction)
+      break
+    }
+  }
+
+  function focusCurrentChatView() {
+    root.focusChatView(root.chatViews.findIndex(function(view) { return view.id === root.chatView }))
   }
 
   function focusChatView(index) {
@@ -1524,10 +1572,10 @@ Item {
     chatList.positionViewAtIndex(index, ListView.Contain)
   }
 
-  function openChatCursor() {
+  function openChatCursor(focusTarget) {
     if (visibleChats.length === 0) return
     chatCursorIndex = keyboardNavigation.openChat(visibleChats.length)
-    selectChat(visibleChats[chatCursorIndex], "composer")
+    selectChat(visibleChats[chatCursorIndex], focusTarget)
   }
 
   // An unsent draft shows in the list, as on the phone; the open chat shows
@@ -2400,6 +2448,27 @@ Item {
         onActivated: root.openQuickSwitcher()
       }
 
+      Instantiator {
+        model: [
+          { action: "panePrevious", step: -1, vertical: false },
+          { action: "paneNext", step: 1, vertical: false },
+          { action: "paneUp", step: -1, vertical: true },
+          { action: "paneDown", step: 1, vertical: true }
+        ]
+        delegate: Shortcut {
+          required property var modelData
+          sequences: root.shortcutSequences(modelData.action)
+          autoRepeat: false
+          context: Qt.WindowShortcut
+          enabled: root.opened && !root.settingsOpen && !root.onboarding && !root.contactDraft
+            && !root.conversationCovered && !mediaViewer.opened
+          onActivated: {
+            if (modelData.vertical) root.moveVerticalFocus(modelData.step)
+            else root.movePaneFocus(modelData.step)
+          }
+        }
+      }
+
       // Qt already ignores window shortcuts while a modal or Esc-closable
       // popup is open. Every dialog and menu here is one (only the passive
       // format bar over a selection is not), so the popup clauses below are
@@ -2684,7 +2753,7 @@ Item {
           event.accepted = true
         } else if (root.keyboardContext === "chats"
                    && root.shortcutMatches("openChat", event)) {
-          root.openChatCursor()
+          root.openChatCursor("messages")
           event.accepted = true
         } else if (!root.textEntryActive
                    && root.keyboardContext === "messages" && root.shortcutMatches("openMedia", event)) {
@@ -3049,6 +3118,10 @@ Item {
                           && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
                         event.accepted = root.cycleRailFocus(event.key === Qt.Key_Backtab
                           || (event.modifiers & Qt.ShiftModifier))
+                      } else if ((event.key === Qt.Key_Left || event.key === Qt.Key_Right)
+                                 && event.modifiers === Qt.NoModifier) {
+                        root.movePaneFocus(event.key === Qt.Key_Left ? -1 : 1)
+                        event.accepted = true
                       } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                            || event.key === Qt.Key_Space) && event.modifiers === Qt.NoModifier) {
                         root.chatView = modelData.id
