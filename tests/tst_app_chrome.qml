@@ -38,7 +38,7 @@ TestCase {
       property bool syncActive: true
       property bool needsOnboarding: false
       property bool notificationsEnabled: true
-      property bool notificationsPreview: false
+      property string notificationsContent: "generic"
       property bool notifyAvailable: true
       property bool sendReadReceipts: false
       property bool showUnreadCount: true
@@ -203,8 +203,8 @@ TestCase {
         lastChatRead = { ref: ref, read: read, owner: owner }
         return true
       }
-      function setNotifications(enabled, preview) {
-        lastNotifications = { enabled: enabled, preview: preview }
+      function setNotifications(enabled, content) {
+        lastNotifications = { enabled: enabled, content: content }
         return true
       }
       property var lastOnline: null
@@ -1569,19 +1569,19 @@ TestCase {
   }
 
   function test_desktop_notifications_live_in_settings() {
-    var harness = createHarness({ notificationsEnabled: true, notificationsPreview: true })
+    var harness = createHarness({ notificationsEnabled: true, notificationsContent: "preview" })
     var app = harness.app
     app.settingsOpen = true
     findChild(app, "settingsView").openSection("notifications")
     wait(0)
     var notify = findChild(app, "setting-notify")
-    var preview = findChild(app, "setting-notify_preview")
+    var preview = findChild(app, "settingChoice-notify_content-preview")
     verify(notify !== null)
-    compare(preview, null)
+    verify(preview.chosen)
     verify(notify.checked)
     notify.toggled()
     compare(harness.service.lastNotifications.enabled, false)
-    compare(harness.service.lastNotifications.preview, null)
+    compare(harness.service.lastNotifications.content, null)
   }
 
   function test_a_shared_contact_draft_checks_once_then_sends_and_opens_the_chat() {

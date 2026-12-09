@@ -15,3 +15,10 @@ function shouldSelectWarmChat(demoMode, selectedFromPayload, pendingJid, selecte
     && String(pendingJid || "") === ""
     && String(selectedJid || "") !== ""
 }
+
+// In ascending order of how much WhatsApp content reaches the desktop.
+var notificationContentModes = ["generic", "sender", "preview"]
+
+function notificationContent(value) {
+  return notificationContentModes.includes(value) ? value : "generic"
+}
